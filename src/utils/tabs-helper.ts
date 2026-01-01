@@ -1,0 +1,105 @@
+import { execFile } from "child_process";
+import { promisify } from "util";
+import path from "path";
+import { environment } from "@raycast/api";
+
+const execFileAsync = promisify(execFile);
+
+// C# 辅助程序路径（已复制到 assets 目录）
+const HELPER_PATH = path.join(
+    environment.assetsPath,
+    "browser-tabs-helper.exe"
+);
+
+/**
+ * 从辅助程序返回的标签页信息
+ */
+export interface HelperTab {
+    index: number;
+    title: string;
+    browser: string;
+    isMinimized: boolean;
+}
+
+/**
+ * 标签页信息（包含浏览器图标）
+ */
+export interface Tab {
+    index: number;
+    title: string;
+    browser: string;
+    browserIcon: string;
+    isMinimized: boolean;
+}
+
+/**
+ * 浏览器名称到图标的映射
+ */
+const BROWSER_ICONS: Record<string, string> = {
+    chrome: "chrome-icon.png",
+    msedge: "edge-icon.png",
+    brave: "brave-icon.png",
+    vivaldi: "vivaldi-icon.png",
+    opera: "opera-icon.png",
+    firefox: "firefox-icon.png",
+};
+
+/**
+ * 获取浏览器图标
+ */
+function getBrowserIcon(browser: string): string {
+    return BROWSER_ICONS[browser.toLowerCase()] || "extension-icon.png";
+}
+
+/**
+ * 获取所有浏览器标签页
+ */
+export async function getAllTabs(): Promise<Tab[]> {
+    try {
+        console.log("Helper path:", HELPER_PATH);
+        const { stdout, stderr } = await execFileAsync(HELPER_PATH, ["list"]);
+        if (stderr) {
+            console.error("Helper stderr:", stderr);
+        }
+        console.log("Helper stdout:", stdout);
+
+        const helperTabs: HelperTab[] = JSON.parse(stdout);
+
+        return helperTabs.map((tab) => ({
+            index: tab.index,
+            title: tab.title,
+            browser: tab.browser,
+            browserIcon: getBrowserIcon(tab.browser),
+            isMinimized: tab.isMinimized,
+        }));
+    } catch (error) {
+        console.error("获取标签页失败:", error);
+        return [];
+    }
+}
+
+/**
+ * 激活指定索引的标签页
+ */
+export async function activateTab(index: number): Promise<boolean> {
+    try {
+        await execFileAsync(HELPER_PATH, ["activate", String(index)]);
+        return true;
+    } catch (error) {
+        console.error("激活标签页失败:", error);
+        return false;
+    }
+}
+
+/**
+ * 关闭指定索引的标签页
+ */
+export async function closeTab(index: number): Promise<boolean> {
+    try {
+        await execFileAsync(HELPER_PATH, ["close", String(index)]);
+        return true;
+    } catch (error) {
+        console.error("关闭标签页失败:", error);
+        return false;
+    }
+}

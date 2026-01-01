@@ -1,0 +1,44 @@
+{
+    "$schema": "https://www.raycast.com/schemas/extension.json",
+    "name": "browser-tabs-windows",
+    "title": "Browser Tabs",
+    "description": "搜索、切换和关闭浏览器标签页。支持 Chrome、Edge、Brave、Vivaldi、Firefox 等。",
+    "icon": "extension-icon.png",
+    "author": "xx299",
+    "license": "MIT",
+    "categories": [
+        "Productivity",
+        "Applications"
+    ],
+    "platforms": [
+        "windows"
+    ],
+    "commands": [
+        {
+            "name": "index",
+            "title": "Search Browser Tabs",
+            "description": "搜索并管理浏览器标签页",
+            "mode": "view"
+        }
+    ],
+    "dependencies": {
+        "@raycast/api": "^1.100.3",
+        "@raycast/utils": "^2.1.0",
+        "fuse.js": "^7.1.0"
+    },
+    "devDependencies": {
+        "@raycast/eslint-config": "^2.0.4",
+        "@types/node": "^22.10.0",
+        "@types/react": "^19.0.0",
+        "eslint": "^9.0.0",
+        "prettier": "^3.4.0",
+        "typescript": "^5.7.0"
+    },
+    "scripts": {
+        "build": "ray build -e dist",
+        "dev": "ray develop",
+        "fix-lint": "ray lint --fix",
+        "lint": "ray lint",
+        "publish": "npx @raycast/api@latest publish"
+    }
+}
