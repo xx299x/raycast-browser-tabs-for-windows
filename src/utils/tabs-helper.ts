@@ -38,6 +38,13 @@ export interface Tab {
     isMinimized: boolean;
 }
 
+export interface Bookmark {
+    title: string;
+    url: string;
+    folder: string;
+    browser: string;
+}
+
 /**
  * 浏览器名称到图标的映射
  */
@@ -62,12 +69,11 @@ function getBrowserIcon(browser: string): string {
  */
 export async function getAllTabs(): Promise<Tab[]> {
     try {
-        console.log("Helper path:", HELPER_PATH);
+        // console.log("Helper path:", HELPER_PATH);
         const { stdout, stderr } = await execFileAsync(HELPER_PATH, ["list"]);
         if (stderr) {
             console.error("Helper stderr:", stderr);
         }
-        // console.log("Helper stdout:", stdout);
 
         const helperTabs: HelperTab[] = JSON.parse(stdout);
 
@@ -84,6 +90,22 @@ export async function getAllTabs(): Promise<Tab[]> {
         }));
     } catch (error) {
         console.error("获取标签页失败:", error);
+        return [];
+    }
+}
+
+/**
+ * 获取所有浏览器书签
+ */
+export async function getBookmarks(): Promise<Bookmark[]> {
+    try {
+        const { stdout, stderr } = await execFileAsync(HELPER_PATH, ["bookmarks"]);
+        if (stderr) {
+            console.error("Helper stderr:", stderr);
+        }
+        return JSON.parse(stdout);
+    } catch (error) {
+        console.error("获取书签失败:", error);
         return [];
     }
 }
@@ -110,6 +132,21 @@ export async function closeTab(index: number): Promise<boolean> {
         return true;
     } catch (error) {
         console.error("关闭标签页失败:", error);
+        return false;
+    }
+}
+
+/**
+ * 打开浏览器的书签管理器
+ */
+export async function openBookmarkManager(browser: string): Promise<boolean> {
+    try {
+        const { stdout, stderr } = await execFileAsync(HELPER_PATH, ["open-manager", browser]);
+        console.log("Open Manager Stdout:", stdout);
+        if (stderr) console.error("Open Manager Stderr:", stderr);
+        return true;
+    } catch (error) {
+        console.error("打开书签管理器失败:", error);
         return false;
     }
 }

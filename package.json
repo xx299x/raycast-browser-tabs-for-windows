@@ -19,6 +19,12 @@
             "title": "Search Browser Tabs",
             "description": "搜索并管理浏览器标签页",
             "mode": "view"
+        },
+        {
+            "name": "search-bookmarks",
+            "title": "Search Bookmarks",
+            "description": "搜索浏览器书签",
+            "mode": "view"
         }
     ],
     "dependencies": {

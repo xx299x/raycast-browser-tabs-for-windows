@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -41,6 +42,8 @@ class Program
             {
                 case "list":
                     return ListTabs();
+                case "bookmarks":
+                    return ListBookmarks();
                 case "debug":
                     return DebugInfo();
                 case "activate":
@@ -57,6 +60,13 @@ class Program
                         return 1;
                     }
                     return CloseTab(closeIndex);
+                case "open-manager":
+                    if (args.Length < 2)
+                    {
+                        Console.Error.WriteLine("Error: 需要提供浏览器名称");
+                        return 1;
+                    }
+                    return OpenBookmarkManager(args[1]);
                 default:
                     PrintUsage();
                     return 1;
@@ -73,6 +83,7 @@ class Program
     {
         Console.WriteLine("用法:");
         Console.WriteLine("  browser-tabs-helper list              列出所有标签页 (JSON)");
+        Console.WriteLine("  browser-tabs-helper bookmarks         列出所有书签 (JSON)");
         Console.WriteLine("  browser-tabs-helper activate <index>  激活指定索引的标签页");
         Console.WriteLine("  browser-tabs-helper close <index>     关闭指定索引的标签页");
     }
@@ -101,6 +112,113 @@ class Program
         Console.OutputEncoding = Encoding.UTF8;
         Console.WriteLine(json);
         return 0;
+    }
+
+    static int ListBookmarks()
+    {
+        var bookmarks = new List<BookmarkInfo>();
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        // Chrome Bookmarks
+        var chromePath = Path.Combine(localAppData, @"Google\Chrome\User Data\Default\Bookmarks");
+        if (File.Exists(chromePath))
+        {
+            bookmarks.AddRange(GetBookmarksFromFile(chromePath, "Chrome"));
+        }
+
+        // Edge Bookmarks
+        var edgePath = Path.Combine(localAppData, @"Microsoft\Edge\User Data\Default\Bookmarks");
+        if (File.Exists(edgePath))
+        {
+            bookmarks.AddRange(GetBookmarksFromFile(edgePath, "Edge"));
+        }
+
+        // Brave Bookmarks
+        var bravePath = Path.Combine(localAppData, @"BraveSoftware\Brave-Browser\User Data\Default\Bookmarks");
+        if (File.Exists(bravePath))
+        {
+            bookmarks.AddRange(GetBookmarksFromFile(bravePath, "Brave"));
+        }
+
+        var json = JsonSerializer.Serialize(bookmarks, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            WriteIndented = false
+        });
+
+        Console.OutputEncoding = Encoding.UTF8;
+        Console.WriteLine(json);
+        return 0;
+    }
+
+    static List<BookmarkInfo> GetBookmarksFromFile(string path, string browserName)
+    {
+        var results = new List<BookmarkInfo>();
+        try
+        {
+            var json = File.ReadAllText(path);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement.GetProperty("roots");
+            
+            // Process bookmark bar
+            if (root.TryGetProperty("bookmark_bar", out var bar))
+            {
+                ProcessBookmarkNode(bar, "", browserName, results);
+            }
+            // Process other bookmarks
+            if (root.TryGetProperty("other", out var other))
+            {
+                ProcessBookmarkNode(other, "", browserName, results);
+            }
+            // Process synced bookmarks (mobile)
+            if (root.TryGetProperty("synced", out var synced))
+            {
+                ProcessBookmarkNode(synced, "", browserName, results);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Ignore errors for individual files
+             Console.Error.WriteLine($"Error reading bookmarks from {path}: {ex.Message}");
+        }
+        return results;
+    }
+
+    static void ProcessBookmarkNode(JsonElement node, string path, string browserName, List<BookmarkInfo> results)
+    {
+        if (node.TryGetProperty("type", out var type) && type.GetString() == "url")
+        {
+            if (node.TryGetProperty("name", out var name) && node.TryGetProperty("url", out var url))
+            {
+                results.Add(new BookmarkInfo
+                {
+                    Title = name.GetString() ?? "",
+                    Url = url.GetString() ?? "",
+                    Folder = path,
+                    Browser = browserName
+                });
+            }
+        }
+        else if (node.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array)
+        {
+            string currentName = "";
+            if (node.TryGetProperty("name", out var nameProp))
+            {
+                currentName = nameProp.GetString() ?? "";
+            }
+
+            string newPath = string.IsNullOrEmpty(path) ? currentName : (string.IsNullOrEmpty(currentName) ? path : $"{path}/{currentName}");
+            // Special case for root folders to avoid empty or redundant paths
+            if (path == "" && (currentName == "Bookmarks bar" || currentName == "Other bookmarks"))
+            {
+                newPath = ""; // Reset for root folders to keep paths clean
+            }
+            
+            foreach (var child in children.EnumerateArray())
+            {
+                ProcessBookmarkNode(child, newPath, browserName, results);
+            }
+        }
     }
 
     static int DebugInfo()
@@ -188,6 +306,86 @@ class Program
         CloseBrowserTab(tab);
         Console.WriteLine("ok");
         return 0;
+    }
+
+    static int OpenBookmarkManager(string browserName)
+    {
+        string processName = "";
+        
+        switch (browserName.ToLower())
+        {
+            case "chrome":
+                processName = "chrome";
+                break;
+            case "edge":
+            case "msedge":
+                processName = "msedge";
+                break;
+            case "brave":
+                processName = "brave";
+                break;
+            default:
+                Console.Error.WriteLine($"Error: 不支持的浏览器 {browserName}");
+                return 1;
+        }
+
+        try
+        {
+            // 1. 尝试找到已经打开的浏览器窗口
+            Console.WriteLine($"[Debug] searching for {processName} windows...");
+            var browserWindows = GetAllBrowserWindows();
+            foreach (var window in browserWindows)
+            {
+                var p = Process.GetProcessById(window.processId);
+                Console.WriteLine($"[Debug] checking window pid={p.Id} name={p.ProcessName}");
+                
+                if (p.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine("[Debug] match found, attempting to focus...");
+                    
+                    // 2. 激活窗口
+                    if (IsWindowMinimized(window.hwnd))
+                    {
+                        Console.WriteLine("[Debug] restoring minimized window");
+                        NativeMethods.ShowWindow(window.hwnd, NativeMethods.SW_RESTORE);
+                    }
+                    
+                    // 尝试多种方式置顶
+                    NativeMethods.SetForegroundWindow(window.hwnd);
+                    
+                    try 
+                    {
+                        var element = AutomationElement.FromHandle(window.hwnd);
+                        element.SetFocus();
+                    }
+                    catch { /* ignore UIA focus error */ }
+
+                    // 3. 发送快捷键 Ctrl+Shift+O
+                    Console.WriteLine("[Debug] waiting 300ms...");
+                    System.Threading.Thread.Sleep(300);
+                    
+                    Console.WriteLine("[Debug] sending keys ^+o");
+                    System.Windows.Forms.SendKeys.SendWait("^+o");
+                    
+                    Console.WriteLine("ok");
+                    return 0;
+                }
+            }
+
+            // 4. 如果没找到窗口，回退到 Process.Start
+            Console.WriteLine("[Debug] no existing window found, launching new process");
+            string url = processName == "msedge" ? "edge://favorites" : 
+                        (processName == "brave" ? "brave://bookmarks" : "chrome://bookmarks");
+            
+            Process.Start(new ProcessStartInfo(processName, url) { UseShellExecute = true });
+            Console.WriteLine("ok");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error opening manager: {ex.Message}");
+            return 1;
+        }
     }
 
     #region UI Automation 实现
@@ -524,6 +722,14 @@ record TabInfo
     public string WindowTitle { get; init; } = "";
     public string Browser { get; init; } = "";
     public bool IsMinimized { get; init; }
+}
+
+record BookmarkInfo
+{
+    public string Title { get; init; } = "";
+    public string Url { get; init; } = "";
+    public string Folder { get; init; } = "";
+    public string Browser { get; init; } = "";
 }
 
 /// <summary>
