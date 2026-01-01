@@ -1,75 +1,65 @@
-# Raycast Browser Tabs (Windows)
+# Browser Tabs for Windows
 
-搜索、切换和关闭浏览器标签页的 Raycast 扩展。
+Search, activate, and close browser tabs from Raycast on Windows.
 
-## ✨ 功能
+## Features
 
-- 🔍 **搜索标签页** - 模糊搜索所有打开的标签页
-- ➡️ **切换标签页** - 快速切换到选中的标签页 (Enter)
-- ❌ **关闭标签页** - 关闭不需要的标签页 (Ctrl+Enter)
-- 📋 **复制标题** - 复制标签页标题 (Cmd+C)
+- **Direct Search**: Type your query immediately (Fallback Command support).
+- **Window Grouping**: Tabs are grouped by their browser window title (Alt+Tab name).
+- **Pinyin Search**: Support Chinese Pinyin initails (e.g. `bd` matches `百度`).
+- **Bookmark Search**: Search and open bookmarks from Chrome, Edge, and Brave.
+- **Bookmark Management**: Jump to browser bookmark manager with `Cmd/Ctrl + E`.
 
-## 🌐 支持的浏览器
-
-- Google Chrome
-- Microsoft Edge
+## Supported Browsers
+- Chrome
+- Edge
 - Brave
 - Vivaldi
-- Opera
-- Firefox
+- Firefox (Partial)
 
-## 🚀 开箱即用
+## Installation
 
-无需任何配置！与 Flow Launcher Browser Tabs 插件采用相同的技术方案 (Windows UI Automation)。
+1. Clone this repository.
+2. Run `npm install` and `npm run build`.
+3. Import into Raycast (Windows).
 
-## 📦 安装
+## Project Structure
+- `src/`: React frontend code.
+- `helper/`: C# helper source code (`BrowserTabsHelper`).
+- `assets/`: Compiled helper binaries and icons.
 
-1. 克隆此仓库
-2. 安装依赖：
-   ```powershell
-   npm install
-   ```
-3. 编译 C# 辅助程序：
+## Development
+
+### C# Helper
+
+This extension uses a C# helper executable (`BrowserTabsHelper`) to interact with Windows UI Automation APIs.
+
+**Prerequisites:**
+- .NET 8.0 SDK
+
+**Build Instructions:**
+
+1. Navigate to the helper directory:
    ```powershell
    cd helper
+   ```
+
+2. Build the project:
+   ```powershell
    dotnet build -c Release
    ```
-4. 开发模式运行：
+
+3. Update the extension assets:
+   Copy the build output to the `assets` folder.
    ```powershell
-   npm run dev
+   Copy-Item "bin\Release\net8.0-windows\*" -Destination "..\assets\" -Recurse -Force
    ```
 
-## 使用方法
+**Debugging C# Helper:**
 
-1. 打开 Raycast
-2. 搜索 "Search Browser Tabs"
-3. 使用以下快捷键：
-   - `Enter` - 切换到选中的标签页
-   - `Ctrl+Enter` - 关闭选中的标签页
-   - `Cmd+R` - 刷新标签页列表
-
-## 技术实现
-
-本扩展使用 Windows UI Automation API 获取浏览器标签页信息，与 [Flow.Launcher.Plugin.BrowserTabs](https://github.com/Flow-Launcher/Flow.Launcher.Plugin.BrowserTabs) 采用相同的技术方案。
-
-### 架构
-
+You can run the helper directly in the terminal to test its output:
+```powershell
+.\assets\browser-tabs-helper.exe list         # List tabs
+.\assets\browser-tabs-helper.exe bookmarks    # List bookmarks
+.\assets\browser-tabs-helper.exe debug        # Show debug info
 ```
-raycast-browser-tabs/
-├── helper/                      # C# 辅助程序
-│   ├── Program.cs               # UI Automation 实现
-│   └── BrowserTabsHelper.csproj # 项目配置
-├── src/
-│   ├── index.tsx               # Raycast 主入口
-│   ├── hooks/
-│   │   └── useBrowserTabs.ts   # React Hook
-│   ├── components/
-│   │   └── action-tab.tsx      # 操作菜单组件
-│   └── utils/
-│       └── tabs-helper.ts      # 调用 C# 辅助程序
-└── assets/                     # 图标资源
-```
-
-## 许可证
-
-MIT
