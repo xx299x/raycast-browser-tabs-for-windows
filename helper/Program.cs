@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Windows.Automation;
 
@@ -85,6 +86,8 @@ class Program
         {
             Index = index,
             Title = tab.Title,
+            TabGroup = tab.TabGroup,
+            WindowTitle = tab.WindowTitle,
             Browser = tab.BrowserName,
             IsMinimized = tab.IsMinimized
         }).ToList();
@@ -95,12 +98,14 @@ class Program
             WriteIndented = false
         });
 
+        Console.OutputEncoding = Encoding.UTF8;
         Console.WriteLine(json);
         return 0;
     }
 
     static int DebugInfo()
     {
+        Console.OutputEncoding = Encoding.UTF8;
         Console.WriteLine("=== 调试信息 ===");
         
         // 列出所有浏览器进程
@@ -129,22 +134,12 @@ class Program
             {
                 var process = Process.GetProcessById(window.processId);
                 var mainWindow = AutomationElement.FromHandle(window.hwnd);
-                Console.WriteLine($"  窗口: {process.ProcessName} (HWND: {window.hwnd})");
                 
-                // 查找所有子元素的 ClassName
-                var allElements = mainWindow.FindAll(TreeScope.Descendants, Condition.TrueCondition);
-                var classNames = new HashSet<string>();
-                foreach (AutomationElement elem in allElements)
-                {
-                    try
-                    {
-                        var cn = elem.Current.ClassName;
-                        if (!string.IsNullOrEmpty(cn))
-                            classNames.Add(cn);
-                    }
-                    catch { }
-                }
-                Console.WriteLine($"    发现的 ClassName: {string.Join(", ", classNames.Take(20))}");
+                var sb = new StringBuilder(256);
+                NativeMethods.GetWindowText(window.hwnd, sb, sb.Capacity);
+                string windowTitle = sb.ToString();
+
+                Console.WriteLine($"  窗口: {process.ProcessName} (HWND: {window.hwnd}, Title: {windowTitle})");
                 
                 // 查找 Tab/EdgeTab
                 var tabCondition = new OrCondition(
@@ -216,14 +211,19 @@ class Program
                     var mainWindow = AutomationElement.FromHandle(window.hwnd);
                     if (mainWindow is null) continue;
 
+                    // 获取窗口标题
+                    var sb = new StringBuilder(256);
+                    NativeMethods.GetWindowText(window.hwnd, sb, sb.Capacity);
+                    string windowTitle = sb.ToString();
+
                     List<BrowserTab> tabs;
                     if (ChromiumProcessNames.Contains(process.ProcessName))
                     {
-                        tabs = GetChromiumTabsFromWindow(mainWindow, process, window.hwnd);
+                        tabs = GetChromiumTabsFromWindow(mainWindow, process, window.hwnd, windowTitle);
                     }
                     else if (FirefoxProcessNames.Contains(process.ProcessName))
                     {
-                        tabs = GetFirefoxTabsFromWindow(mainWindow, process);
+                        tabs = GetFirefoxTabsFromWindow(mainWindow, process, windowTitle);
                     }
                     else
                     {
@@ -249,7 +249,7 @@ class Program
     /// <summary>
     /// 获取 Chromium 浏览器的标签页
     /// </summary>
-    static List<BrowserTab> GetChromiumTabsFromWindow(AutomationElement mainWindow, Process process, IntPtr hwnd)
+    static List<BrowserTab> GetChromiumTabsFromWindow(AutomationElement mainWindow, Process process, IntPtr hwnd, string windowTitle)
     {
         var tabs = new List<BrowserTab>();
         try
@@ -265,7 +265,7 @@ class Program
 
             foreach (AutomationElement tabElement in tabElements)
             {
-                var tab = CreateTabFromElement(tabElement, process, index++, hwnd);
+                var tab = CreateTabFromElement(tabElement, process, index++, hwnd, windowTitle);
                 if (tab != null)
                 {
                     tabs.Add(tab);
@@ -283,7 +283,7 @@ class Program
     /// <summary>
     /// 获取 Firefox 浏览器的标签页
     /// </summary>
-    static List<BrowserTab> GetFirefoxTabsFromWindow(AutomationElement mainWindow, Process process)
+    static List<BrowserTab> GetFirefoxTabsFromWindow(AutomationElement mainWindow, Process process, string windowTitle)
     {
         var tabs = new List<BrowserTab>();
         try
@@ -299,7 +299,7 @@ class Program
             int index = 0;
             foreach (AutomationElement tabItem in tabItems)
             {
-                var tab = CreateTabFromElement(tabItem, process, index++, IntPtr.Zero);
+                var tab = CreateTabFromElement(tabItem, process, index++, IntPtr.Zero, windowTitle);
                 if (tab != null)
                 {
                     tabs.Add(tab);
@@ -317,7 +317,7 @@ class Program
     /// <summary>
     /// 从 AutomationElement 创建标签页对象
     /// </summary>
-    static BrowserTab? CreateTabFromElement(AutomationElement tabElement, Process process, int index, IntPtr hwnd)
+    static BrowserTab? CreateTabFromElement(AutomationElement tabElement, Process process, int index, IntPtr hwnd, string windowTitle)
     {
         try
         {
@@ -325,9 +325,14 @@ class Program
             if (string.IsNullOrEmpty(name) || name == "New Tab" || name.Contains("about:blank"))
                 return null;
 
+            // 解析分组信息
+            var (cleanTitle, tabGroup) = ParseTabGroup(name);
+
             return new BrowserTab
             {
-                Title = name,
+                Title = cleanTitle,
+                TabGroup = tabGroup,
+                WindowTitle = windowTitle,
                 BrowserName = process.ProcessName,
                 IsMinimized = hwnd != IntPtr.Zero && IsWindowMinimized(hwnd),
                 AutomationElement = tabElement,
@@ -338,6 +343,48 @@ class Program
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// 从标题中解析分组信息
+    /// 格式: "标题 - Part of tab group 分组名" 或 "标题 - Part of unnamed Color tab group"
+    /// </summary>
+    static (string cleanTitle, string tabGroup) ParseTabGroup(string title)
+    {
+        // 匹配 "Part of tab group XXX" 或 "Part of unnamed XXX tab group"
+        const string pattern1 = " - Part of tab group ";
+        const string pattern2 = " - Part of unnamed ";
+        
+        int idx1 = title.IndexOf(pattern1, StringComparison.OrdinalIgnoreCase);
+        if (idx1 >= 0)
+        {
+            var cleanTitle = title.Substring(0, idx1);
+            var groupPart = title.Substring(idx1 + pattern1.Length);
+            // 移除可能的后缀（如 " - Memory usage - XXX MB"）
+            int suffixIdx = groupPart.IndexOf(" - ");
+            var tabGroup = suffixIdx >= 0 ? groupPart.Substring(0, suffixIdx) : groupPart;
+            // 移除零宽字符
+            tabGroup = tabGroup.Replace("\u200B", "").Trim();
+            return (cleanTitle.Trim(), tabGroup);
+        }
+        
+        int idx2 = title.IndexOf(pattern2, StringComparison.OrdinalIgnoreCase);
+        if (idx2 >= 0)
+        {
+            var cleanTitle = title.Substring(0, idx2);
+            var groupPart = title.Substring(idx2 + pattern2.Length);
+            // 格式: "Color tab group"，提取颜色值
+            int tabGroupIdx = groupPart.IndexOf(" tab group", StringComparison.OrdinalIgnoreCase);
+            var tabGroup = tabGroupIdx >= 0 ? groupPart.Substring(0, tabGroupIdx) : groupPart;
+            // 移除可能的后缀
+            int suffixIdx = tabGroup.IndexOf(" - ");
+            tabGroup = suffixIdx >= 0 ? tabGroup.Substring(0, suffixIdx) : tabGroup;
+            tabGroup = tabGroup.Replace("\u200B", "").Trim();
+            return (cleanTitle.Trim(), $"[{tabGroup}]");  // 用方括号标记未命名分组
+        }
+        
+        // 无分组
+        return (title, "");
     }
 
     /// <summary>
@@ -458,6 +505,8 @@ class Program
 class BrowserTab
 {
     public string Title { get; init; } = "";
+    public string TabGroup { get; init; } = "";
+    public string WindowTitle { get; init; } = "";
     public string BrowserName { get; init; } = "";
     public bool IsMinimized { get; init; }
     public AutomationElement AutomationElement { get; init; } = null!;
@@ -471,6 +520,8 @@ record TabInfo
 {
     public int Index { get; init; }
     public string Title { get; init; } = "";
+    public string TabGroup { get; init; } = "";
+    public string WindowTitle { get; init; } = "";
     public string Browser { get; init; } = "";
     public bool IsMinimized { get; init; }
 }
@@ -493,6 +544,9 @@ static class NativeMethods
 
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     public static extern int GetWindowTextLength(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
     [DllImport("user32.dll")]
     public static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);

@@ -2,6 +2,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import path from "path";
 import { environment } from "@raycast/api";
+import { pinyin } from "pinyin-pro";
 
 const execFileAsync = promisify(execFile);
 
@@ -17,6 +18,8 @@ const HELPER_PATH = path.join(
 export interface HelperTab {
     index: number;
     title: string;
+    tabGroup: string;
+    windowTitle: string;
     browser: string;
     isMinimized: boolean;
 }
@@ -27,6 +30,9 @@ export interface HelperTab {
 export interface Tab {
     index: number;
     title: string;
+    pinyin: string; // 拼音首字母
+    tabGroup: string;
+    windowTitle: string;
     browser: string;
     browserIcon: string;
     isMinimized: boolean;
@@ -61,13 +67,17 @@ export async function getAllTabs(): Promise<Tab[]> {
         if (stderr) {
             console.error("Helper stderr:", stderr);
         }
-        console.log("Helper stdout:", stdout);
+        // console.log("Helper stdout:", stdout);
 
         const helperTabs: HelperTab[] = JSON.parse(stdout);
 
         return helperTabs.map((tab) => ({
             index: tab.index,
             title: tab.title,
+            // 获取拼音首字母，例如 "百度" -> "bd"
+            pinyin: pinyin(tab.title, { pattern: "first", toneType: "none", type: "string" }).replace(/\s+/g, ""),
+            tabGroup: tab.tabGroup,
+            windowTitle: tab.windowTitle,
             browser: tab.browser,
             browserIcon: getBrowserIcon(tab.browser),
             isMinimized: tab.isMinimized,

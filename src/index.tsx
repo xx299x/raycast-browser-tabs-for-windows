@@ -1,4 +1,4 @@
-import { List, Icon, Image, ActionPanel, Action } from "@raycast/api";
+import { List, Icon, ActionPanel, Action, LaunchProps } from "@raycast/api";
 import { useMemo, useState } from "react";
 import Fuse from "fuse.js";
 
@@ -6,8 +6,8 @@ import { useBrowserTabs } from "./hooks/useBrowserTabs";
 import { ActionTab } from "./components/action-tab";
 import { Tab } from "./utils/tabs-helper";
 
-export default function Command() {
-    const [query, setQuery] = useState("");
+export default function Command(props: LaunchProps) {
+    const [query, setQuery] = useState(props.fallbackText || "");
     const [selectedBrowser, setSelectedBrowser] = useState("");
 
     const { data: tabs, isLoading, mutate } = useBrowserTabs();
@@ -39,7 +39,10 @@ export default function Command() {
         const fuse = new Fuse(filteredTabs, {
             keys: [
                 { name: "title", weight: 3 },
+                { name: "pinyin", weight: 2 }, // 支持拼音首字母搜索
                 { name: "browser", weight: 1 },
+                { name: "windowTitle", weight: 2 }, // 支持按窗口标题搜索
+                { name: "tabGroup", weight: 2 },
             ],
             threshold: 0.4,
             includeScore: true,
@@ -49,18 +52,28 @@ export default function Command() {
         return fuse.search(query).map((result) => result.item);
     }, [filteredTabs, query]);
 
-    // 按浏览器分组
+    // 按窗口标题分组 (Window Title)
+    // 用户要求: "按ALT+Tab 显示的窗口名称" 分组
     const groupedTabs = useMemo(() => {
         const groups: Record<string, Tab[]> = {};
 
         for (const tab of searchResults) {
-            if (!groups[tab.browser]) {
-                groups[tab.browser] = [];
+            // 优先使用 windowTitle (e.g., "Google - Microsoft Edge", "Workspace A - Microsoft Edge")
+            // 如果 windowTitle 为空 (理应不为空), 回退到 browser
+            // 我们也可以稍微美化一下，比如把 " - Microsoft Edge" 去掉?
+            // 用户说 "我是指按ALT+Tab 显示的窗口名称"，所以最好保持原样，或者仅仅作为分组标题
+            let groupKey = tab.windowTitle || tab.browser;
+
+            if (!groups[groupKey]) {
+                groups[groupKey] = [];
             }
-            groups[tab.browser].push(tab);
+            groups[groupKey].push(tab);
         }
 
-        return groups;
+        // 对分组键进行排序
+        return Object.entries(groups).sort(([keyA], [keyB]) => {
+            return keyA.localeCompare(keyB);
+        });
     }, [searchResults]);
 
     const handleRefresh = async () => {
@@ -70,7 +83,7 @@ export default function Command() {
     return (
         <List
             isLoading={isLoading}
-            searchBarPlaceholder="搜索标签页..."
+            searchBarPlaceholder="搜索标签页 (支持拼音、窗口名搜索)..."
             onSearchTextChange={setQuery}
             searchText={query}
             searchBarAccessory={
@@ -111,22 +124,25 @@ export default function Command() {
                     }
                 />
             ) : (
-                Object.entries(groupedTabs).map(([browser, browserTabs]) => (
+                groupedTabs.map(([groupKey, browserTabs]) => (
                     <List.Section
-                        key={browser}
-                        title={browser}
+                        key={groupKey}
+                        title={groupKey}
                         subtitle={`${browserTabs.length} 个标签页`}
                     >
                         {browserTabs.map((tab) => (
                             <List.Item
                                 key={`${tab.browser}-${tab.index}`}
                                 title={tab.title}
-                                subtitle={tab.isMinimized ? "(最小化)" : undefined}
+                                subtitle={tab.tabGroup ? `[${tab.tabGroup}]` : (tab.isMinimized ? "(最小化)" : undefined)}
                                 accessories={[
                                     {
                                         icon: Icon.Link,
+                                        tooltip: tab.tabGroup ? `分组: ${tab.tabGroup}` : (tab.windowTitle || undefined)
                                     },
                                 ]}
+                                // 添加关键字
+                                keywords={[...(tab.tabGroup ? [tab.tabGroup] : []), tab.windowTitle || ""]}
                                 icon={tab.browserIcon}
                                 actions={
                                     <ActionTab

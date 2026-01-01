@@ -24,7 +24,8 @@
     "dependencies": {
         "@raycast/api": "^1.100.3",
         "@raycast/utils": "^2.1.0",
-        "fuse.js": "^7.1.0"
+        "fuse.js": "^7.1.0",
+        "pinyin-pro": "^3.27.0"
     },
     "devDependencies": {
         "@raycast/eslint-config": "^2.0.4",
